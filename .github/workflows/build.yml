@@ -57,8 +57,10 @@ jobs:
           scripts/kconfig/merge_config.sh -m .config "$GITHUB_WORKSPACE/config/rvm_defconfig.kconfig"
           make olddefconfig
           echo "=== Required options verification ==="
+          # NOTE: dm-linear is not a separate Kconfig symbol in upstream 6.6;
+          # it is built in as part of CONFIG_BLK_DEV_DM.
           for opt in BLK_DEV_INITRD VIRTIO_PCI VIRTIO_BLK VIRTIO_CONSOLE \
-                     PARTITION_ADVANCED EFI_PARTITION DM_LINEAR BLK_DEV_DM \
+                     PARTITION_ADVANCED EFI_PARTITION BLK_DEV_DM \
                      EXT4_FS EROFS_FS; do
             grep -qE "^CONFIG_${opt}=y" .config || { echo "MISSING CONFIG_${opt}"; exit 1; }
           done

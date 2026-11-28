@@ -12,7 +12,8 @@ Reading the AOSP source showed why that path is a dead end:
 - `init/first_stage_mount.cpp` requires `Realpath("/dev/block/by-name/super")`,
   which relies on GPT partition scanning (`CONFIG_PARTITION_ADVANCED` +
   `CONFIG_EFI_PARTITION`) and netlink `PARTNAME=super` uevents.
-- `CreateLogicalPartitions()` requires `CONFIG_DM_LINEAR`.
+- `CreateLogicalPartitions()` requires device-mapper's **dm-linear** target,
+  which upstream builds in when `CONFIG_BLK_DEV_DM=y` (no separate Kconfig symbol).
 - The stock GKI `gki_defconfig` has **none** of these; the prebuilt
   `kernel.config` was self-contradictory (`EFI_PARTITION=y` while
   `PARTITION_ADVANCED` unset), so no `vda1/vda2` ever appeared, Android init

@@ -32,10 +32,10 @@ CONFIG_PARTITION_ADVANCED=y
 CONFIG_EFI_PARTITION=y
 CONFIG_MSDOS_PARTITION=y
 
-# --- Device-mapper + dm-linear (required for Android dynamic partitions) -
+# --- Device-mapper ( dm-linear target is built in when BLK_DEV_DM=y;
+#     upstream 6.6 has no separate CONFIG_DM_LINEAR symbol ) ---------------
 CONFIG_MD=y
 CONFIG_BLK_DEV_DM=y
-CONFIG_DM_LINEAR=y
 CONFIG_DM_VERITY=y
 
 # --- Filesystems used by system/vendor images ---------------------------
