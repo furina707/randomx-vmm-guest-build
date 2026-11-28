@@ -72,6 +72,7 @@ jobs:
           make -j"${JOBS}" bzImage
           cp arch/x86/boot/bzImage "$GITHUB_WORKSPACE/bzImage"
           cp .config "$GITHUB_WORKSPACE/kernel.config"
+          cp System.map "$GITHUB_WORKSPACE/System.map"
           ls -lh "$GITHUB_WORKSPACE/bzImage"
 
       - name: Build static guest init
@@ -109,10 +110,12 @@ jobs:
             - `initramfs.cpio.gz`: controllable init that prints [RVM-INIT] markers and
               enumerates block devices/partitions.
 
+            `System.map` is included for symbolizing guest RIPs during VMM debugging.
             Kernel source commit is in `kernel-commit.txt`.
           files: |
             bzImage
             initramfs.cpio.gz
             kernel-commit.txt
             kernel.config
+            System.map
           fail_on_unmatched_files: true

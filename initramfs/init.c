@@ -30,7 +30,19 @@
 #include <sys/sysmacros.h>
 
 #define MARK "[RVM-INIT] "
-#define log(...) do { fprintf(stderr, MARK __VA_ARGS__); fprintf(stderr, "\n"); } while (0)
+/* Write markers directly to the serial port so they appear even when the
+ * kernel console loglevel is 0. This keeps the guest observable without
+ * allowing the kernel's own verbose printk flood. */
+static int rvm_serial_fd = -1;
+static void rvm_log_init(void) {
+    rvm_serial_fd = open("/dev/ttyS0", O_WRONLY | O_CLOEXEC);
+    if (rvm_serial_fd < 0) rvm_serial_fd = 2; /* fallback to stderr */
+}
+#define log(...) do { \
+    if (rvm_serial_fd < 0) rvm_log_init(); \
+    dprintf(rvm_serial_fd, MARK __VA_ARGS__); \
+    dprintf(rvm_serial_fd, "\n"); \
+} while (0)
 #define fail(...) do { log("FATAL: " __VA_ARGS__); exit(1); } while (0)
 
 static void read_cmdline(void) {
@@ -60,6 +72,9 @@ static void setup_fs(void) {
     mknod("/dev/zero", S_IFCHR | 0666, makedev(1, 5));
     mknod("/dev/random", S_IFCHR | 0666, makedev(1, 8));
     mknod("/dev/urandom", S_IFCHR | 0666, makedev(1, 9));
+    /* ttyS0 major 4 minor 64 — our observability channel. */
+    mknod("/dev/ttyS0", S_IFCHR | 0600, makedev(4, 64));
+    rvm_log_init(); /* (re)open now that /dev/ttyS0 exists */
 }
 
 /* Enumerate /sys/block and report every block device + partition. This is
