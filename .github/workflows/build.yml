@@ -1,0 +1,115 @@
+name: Build controllable RVM guest (kernel + initramfs)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+env:
+  KERNEL_VERSION: "6.6.88"          # upstream linux-6.6.y stable; pinned for reproducibility
+  KERNEL_BRANCH: "linux-6.6.y"
+  JOBS: "4"
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq \
+            build-essential bc bison flex libssl-dev libncurses-dev \
+            libelf-dev dwarves cpio gzip xz-utils zstd \
+            clang lld llvm busybox-static qemu-utils
+
+      - name: Clone upstream kernel (shallow, pinned branch)
+        run: |
+          git clone --depth 1 --branch "${KERNEL_BRANCH}" \
+            https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git linux
+          cd linux
+          echo "Kernel source commit: $(git rev-parse HEAD)" | tee "$GITHUB_WORKSPACE/kernel-commit.txt"
+
+      - name: Configure kernel (defconfig + controllable fragment)
+        run: |
+          cd linux
+          make x86_64_defconfig
+          cp .config .config.base
+          # Silence BTF/signing issues that break upstream builds in CI
+          ./scripts/config --disable DEBUG_INFO_BTF
+          ./scripts/config --disable DEBUG_INFO
+          ./scripts/config --disable DEBUG_INFO_DWARF5
+          ./scripts/config --disable MODULE_SIG
+          ./scripts/config --disable SYSTEM_TRUSTED_KEYS
+          ./scripts/config --disable SYSTEM_REVOCATION_KEYS
+          # Keep only boolean/tristate lines for merge_config; string-valued
+          # options are set directly with scripts/config below.
+          grep -E '^CONFIG_[A-Za-z0-9_]+=[ym]$' \
+            "$GITHUB_WORKSPACE/config/rvm_defconfig.fragment" \
+            > "$GITHUB_WORKSPACE/config/rvm_defconfig.kconfig"
+          ./scripts/config --set-str UEVENT_HELPER_PATH "/sbin/hotplug"
+          # Use the kernel's official config merger
+          scripts/kconfig/merge_config.sh -m .config "$GITHUB_WORKSPACE/config/rvm_defconfig.kconfig"
+          make olddefconfig
+          echo "=== Required options verification ==="
+          for opt in BLK_DEV_INITRD VIRTIO_PCI VIRTIO_BLK VIRTIO_CONSOLE \
+                     PARTITION_ADVANCED EFI_PARTITION DM_LINEAR BLK_DEV_DM \
+                     EXT4_FS EROFS_FS; do
+            grep -qE "^CONFIG_${opt}=y" .config || { echo "MISSING CONFIG_${opt}"; exit 1; }
+          done
+          echo "All required options present."
+
+      - name: Build bzImage
+        run: |
+          cd linux
+          make -j"${JOBS}" bzImage
+          cp arch/x86/boot/bzImage "$GITHUB_WORKSPACE/bzImage"
+          ls -lh "$GITHUB_WORKSPACE/bzImage"
+
+      - name: Build static guest init
+        run: |
+          gcc -static -O2 -o "$GITHUB_WORKSPACE/initramfs/init" "$GITHUB_WORKSPACE/initramfs/init.c"
+          file "$GITHUB_WORKSPACE/initramfs/init"
+
+      - name: Pack initramfs (newc cpio)
+        run: |
+          cd "$GITHUB_WORKSPACE/initramfs"
+          # Minimal directory skeleton + our init
+          mkdir -p rootfs/{bin,sbin,proc,sys,dev,system}
+          cp init rootfs/init
+          ln -sf /init rootfs/bin/sh 2>/dev/null || true
+          # busybox if available gives us a shell for the handoff
+          if command -v busybox >/dev/null 2>&1; then
+            cp "$(command -v busybox)" rootfs/bin/busybox
+            ln -sf /bin/busybox rootfs/bin/sh
+          fi
+          cd rootfs
+          find . -print0 | cpio --null -ov --format=newc > "$GITHUB_WORKSPACE/initramfs.cpio"
+          gzip -9 -c "$GITHUB_WORKSPACE/initramfs.cpio" > "$GITHUB_WORKSPACE/initramfs.cpio.gz"
+          ls -lh "$GITHUB_WORKSPACE/initramfs.cpio.gz"
+
+      - name: Publish release with artifacts
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: "guest-${{ github.run_number }}"
+          name: "RVM guest build ${{ github.run_number }}"
+          body: |
+            Controllable guest build for RandomX WHPX VM.
+
+            - `bzImage`: upstream linux-${{ env.KERNEL_VERSION }} with rvm_defconfig.fragment
+              (GPT partition scanning, dm-linear, virtio built-in).
+            - `initramfs.cpio.gz`: controllable init that prints [RVM-INIT] markers and
+              enumerates block devices/partitions.
+
+            Kernel source commit is in `kernel-commit.txt`.
+          files: |
+            bzImage
+            initramfs.cpio.gz
+            kernel-commit.txt
+            linux/.config
+          fail_on_unmatched_files: true
