@@ -71,6 +71,7 @@ jobs:
           cd linux
           make -j"${JOBS}" bzImage
           cp arch/x86/boot/bzImage "$GITHUB_WORKSPACE/bzImage"
+          cp .config "$GITHUB_WORKSPACE/kernel.config"
           ls -lh "$GITHUB_WORKSPACE/bzImage"
 
       - name: Build static guest init
@@ -113,5 +114,5 @@ jobs:
             bzImage
             initramfs.cpio.gz
             kernel-commit.txt
-            linux/.config
+            kernel.config
           fail_on_unmatched_files: true
